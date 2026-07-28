@@ -148,6 +148,38 @@ Unknown values must remain unknown. Adapters may expose provider-specific metada
 - Startup must never block indefinitely on network or provider processes.
 - A stale cached snapshot is preferable to an empty or frozen UI, provided it is clearly labeled.
 
+## Update and launch-at-login invariant
+
+Users who enable launch at login must start the currently installed Token Meter
+build after an update. They must not remain pinned to an old executable, install
+directory, module entry point, or removed launcher and silently miss new
+features.
+
+For every packaging, installer, updater, executable-name, entry-point, or
+install-location change:
+
+1. Treat the launch-at-login registration as part of the update, not as a
+   one-time setup step.
+2. Reconcile an enabled registration with the current packaged executable after
+   the updated build starts successfully.
+3. Replace or remove stale registrations that target the previous build or
+   location. Do not leave parallel startup entries.
+4. Preserve user intent: repair startup only when launch at login is enabled,
+   and never silently re-enable it after the user opts out.
+5. Verify the platform registration points to the current build:
+   - Windows: current-user `Run` value.
+   - macOS: LaunchAgent `ProgramArguments`.
+   - Linux: XDG autostart `Exec` command.
+6. Test paths containing spaces, upgrade-in-place behavior, moved installs,
+   opt-out persistence, stale-entry replacement, and uninstall cleanup.
+7. Before calling an update complete, launch through the actual startup
+   registration or inspect it directly and confirm that the running version is
+   the newly installed build.
+
+The packaged Windows app currently reconciles its enabled `Run` entry during
+startup. Preserve that behavior when changing startup or packaging code, and
+extend the same update guarantee to future macOS and Linux installers.
+
 ## Development workflow
 
 Before making changes:
@@ -171,6 +203,8 @@ Before considering work complete:
 3. Verify offline, signed-out, stale-cache, timeout, malformed-data, and rate-limit states.
 4. Check that logs and fixtures contain no secrets.
 5. Update README/user-facing documentation for changed setup or limitations.
+6. For packaged updates, verify that an enabled launch-at-login registration
+   starts the new build and that a disabled registration remains disabled.
 
 ## Testing expectations
 

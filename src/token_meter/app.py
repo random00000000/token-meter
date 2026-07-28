@@ -29,7 +29,16 @@ OPENLAB_IDLE_SIZE = (286, 126)
 DETAIL_SIZE = (250, 132)
 IDLE_OPACITY = 0.70
 INTERACTION_SECONDS = 30
+MIN_RATE_INTERVAL_SECONDS = 5 * 60
 DESKTOP_WINDOW_CLASSES = frozenset({"Progman", "WorkerW"})
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_APPWINDOW = 0x00040000
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+SWP_FRAMECHANGED = 0x0020
 
 
 def format_number(value: float | None, unit: str) -> str:
@@ -57,8 +66,53 @@ def meter_remaining_percent(meter: UsageMeter) -> float | None:
     return None
 
 
+def meter_percent_used_per_hour(
+    previous_snapshot: UsageSnapshot,
+    previous_meter: UsageMeter,
+    current_snapshot: UsageSnapshot,
+    current_meter: UsageMeter,
+) -> float | None:
+    """Calculate an observed quota burn rate from comparable provider samples."""
+    if (
+        previous_snapshot.provider_id != current_snapshot.provider_id
+        or previous_meter.id != current_meter.id
+        or previous_meter.reset_at is None
+        or previous_meter.reset_at != current_meter.reset_at
+    ):
+        return None
+    previous_at = parse_datetime(previous_snapshot.collected_at)
+    current_at = parse_datetime(current_snapshot.collected_at)
+    previous_remaining = meter_remaining_percent(previous_meter)
+    current_remaining = meter_remaining_percent(current_meter)
+    if (
+        previous_at is None
+        or current_at is None
+        or previous_remaining is None
+        or current_remaining is None
+    ):
+        return None
+    elapsed_seconds = (current_at - previous_at).total_seconds()
+    used_percent = previous_remaining - current_remaining
+    if elapsed_seconds < MIN_RATE_INTERVAL_SECONDS or used_percent < 0:
+        return None
+    return used_percent * 3600 / elapsed_seconds
+
+
+def format_usage_rate(rate: float | None) -> str:
+    if rate is None:
+        return "RATE LEARNING"
+    if rate < 0.05:
+        return "<0.1% USED/H"
+    return f"{rate:.1f}% USED/H"
+
+
 def is_desktop_window_class(class_name: str) -> bool:
     return class_name in DESKTOP_WINDOW_CLASSES
+
+
+def taskbar_hidden_exstyle(style: int) -> int:
+    """Return a Windows extended style that stays out of the taskbar."""
+    return (style | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
 
 
 def select_primary_usage(
@@ -103,6 +157,14 @@ class TokenMeterApp:
         except OSError:
             pass
         self.snapshots: tuple[UsageSnapshot, ...] = self.store.load_cache()
+        self._rate_baselines: dict[
+            tuple[str, str], tuple[UsageSnapshot, UsageMeter]
+        ] = {
+            (snapshot.provider_id, meter.id): (snapshot, meter)
+            for snapshot in self.snapshots
+            for meter in snapshot.meters
+        }
+        self._usage_rates: dict[tuple[str, str], float] = {}
         self.result_queue: queue.Queue[tuple[UsageSnapshot, ...]] = queue.Queue()
         self.refreshing = False
         self.expanded = False
@@ -295,12 +357,52 @@ class TokenMeterApp:
         except queue.Empty:
             pass
         else:
+            self._update_usage_rates(snapshots)
             self.snapshots = snapshots
             self.store.save_cache(snapshots)
             self.refreshing = False
             self._render()
             self._notify_thresholds()
         self.root.after(250, self._poll_results)
+
+    def _update_usage_rates(self, snapshots: tuple[UsageSnapshot, ...]) -> None:
+        current_keys: set[tuple[str, str]] = set()
+        for snapshot in snapshots:
+            for meter in snapshot.meters:
+                key = (snapshot.provider_id, meter.id)
+                current_keys.add(key)
+                baseline = self._rate_baselines.get(key)
+                if baseline is None:
+                    self._rate_baselines[key] = (snapshot, meter)
+                    continue
+                previous_snapshot, previous_meter = baseline
+                rate = meter_percent_used_per_hour(
+                    previous_snapshot,
+                    previous_meter,
+                    snapshot,
+                    meter,
+                )
+                previous_at = parse_datetime(previous_snapshot.collected_at)
+                current_at = parse_datetime(snapshot.collected_at)
+                previous_remaining = meter_remaining_percent(previous_meter)
+                current_remaining = meter_remaining_percent(meter)
+                if rate is not None:
+                    self._usage_rates[key] = rate
+                    self._rate_baselines[key] = (snapshot, meter)
+                elif current_at is not None and (
+                    previous_at is None
+                    or current_at > previous_at
+                    and (
+                        previous_meter.reset_at != meter.reset_at
+                        or previous_remaining is None
+                        or current_remaining is None
+                        or current_remaining > previous_remaining
+                    )
+                ):
+                    self._usage_rates.pop(key, None)
+                    self._rate_baselines[key] = (snapshot, meter)
+        for key in set(self._usage_rates) - current_keys:
+            self._usage_rates.pop(key, None)
 
     def _render(self) -> None:
         snapshot, meter = select_primary_usage(self.snapshots, self.settings.active_provider_id)
@@ -330,8 +432,13 @@ class TokenMeterApp:
             text=moment.astimezone().strftime("%H:%M") if moment else "NOW"
         )
         connected = snapshot is not None and snapshot.status == "connected"
+        rate = (
+            self._usage_rates.get((snapshot.provider_id, meter.id))
+            if snapshot is not None and meter is not None
+            else None
+        )
         self.status_hint.configure(
-            text="LIVE" if connected else "NO DATA",
+            text=f"LIVE · {format_usage_rate(rate)}" if connected else "NO DATA",
             fg=GOOD if connected else WARN,
         )
 
@@ -381,12 +488,26 @@ class TokenMeterApp:
             import ctypes
 
             self.root.update_idletasks()
-            hwnd = self.root.winfo_id()
+            child_hwnd = self.root.winfo_id()
             windll = vars(ctypes)["windll"]
-            get_style = windll.user32.GetWindowLongW
-            set_style = windll.user32.SetWindowLongW
-            style = get_style(hwnd, -20)
-            set_style(hwnd, -20, (style | 0x80) & ~0x40000)
+            user32 = windll.user32
+            wrapper_hwnd = user32.GetParent(child_hwnd)
+            hwnd = wrapper_hwnd or child_hwnd
+            style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, taskbar_hidden_exstyle(style))
+            user32.SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE
+                | SWP_NOSIZE
+                | SWP_NOZORDER
+                | SWP_NOACTIVATE
+                | SWP_FRAMECHANGED,
+            )
             try:
                 policy = ctypes.c_int(1)
                 windll.dwmapi.DwmSetWindowAttribute(
@@ -454,17 +575,20 @@ class TokenMeterApp:
     def _sync_desktop_visibility(self) -> None:
         if self._interaction_timer is not None:
             self.root.deiconify()
+            self._set_toolwindow()
             return
         if platform.system() == "Windows":
             if self._attach_desktop_layer():
                 if not self.root.winfo_viewable():
                     self.root.deiconify()
+                    self._set_toolwindow()
                     self._attach_desktop_layer()
             elif not self._foreground_is_desktop():
                 self.root.withdraw()
             else:
                 if not self.root.winfo_viewable():
                     self.root.deiconify()
+                    self._set_toolwindow()
         else:
             self.root.deiconify()
 
@@ -500,8 +624,13 @@ class TokenMeterApp:
         self._apply_click_through(self.settings.click_through)
         snapshot, _meter = select_primary_usage(self.snapshots, self.settings.active_provider_id)
         connected = snapshot is not None and snapshot.status == "connected"
+        rate = (
+            self._usage_rates.get((snapshot.provider_id, _meter.id))
+            if snapshot is not None and _meter is not None
+            else None
+        )
         self.status_hint.configure(
-            text="LIVE" if connected else "NO DATA",
+            text=f"LIVE · {format_usage_rate(rate)}" if connected else "NO DATA",
             fg=GOOD if connected else WARN,
         )
         self._sync_desktop_visibility()
@@ -524,10 +653,12 @@ class TokenMeterApp:
 
     def open_settings(self) -> None:
         self.root.deiconify()
+        self._set_toolwindow()
         window = tk.Toplevel(self.root)
         window.title("Token Meter Settings")
         window.geometry("350x360")
         window.configure(bg=PANEL)
+        window.transient(self.root)
         window.attributes("-topmost", True)
         window.grab_set()
         launch = tk.BooleanVar(value=self.settings.launch_at_login)
@@ -649,6 +780,7 @@ class TokenMeterApp:
 
     def show(self) -> None:
         self.root.deiconify()
+        self._set_toolwindow()
         self.root.lift()
 
     def quit(self) -> None:
