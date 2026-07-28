@@ -1,6 +1,6 @@
 # Token Meter — local token usage meter for Codex, Claude Code, and AI coding agents
 
-![Token Meter running as a small Codex usage watermark in the lower-right corner of a real Windows desktop](docs/assets/marketing/token-meter-real-desktop-v1.png)
+![Token Meter running as a small Codex usage watermark in the lower-right corner of a real Windows desktop, with personal desktop icons and taskbar blurred](docs/assets/marketing/token-meter-real-desktop-blurred-v2.png)
 
 **Monitor the usage your AI coding agents report—without opening another
 dashboard.**
@@ -15,8 +15,9 @@ Token Meter does not turn unrelated provider limits into a made-up balance. When
 a trustworthy quota is unavailable, it says so.
 
 > Token Meter is an early-stage open-source project. The screenshot above shows
-> the real Windows desktop widget reading a local Codex usage event. Reported
-> values vary by provider, account, local data availability, and collection time.
+> the real Windows desktop widget reading a local Codex usage event; desktop
+> shortcuts and the taskbar are blurred for privacy. Reported values vary by
+> provider, account, local data availability, and collection time.
 
 ## Contents
 
