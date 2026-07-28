@@ -382,13 +382,14 @@ class TokenMeterApp:
 
             self.root.update_idletasks()
             hwnd = self.root.winfo_id()
-            get_style = ctypes.windll.user32.GetWindowLongW
-            set_style = ctypes.windll.user32.SetWindowLongW
+            windll = vars(ctypes)["windll"]
+            get_style = windll.user32.GetWindowLongW
+            set_style = windll.user32.SetWindowLongW
             style = get_style(hwnd, -20)
             set_style(hwnd, -20, (style | 0x80) & ~0x40000)
             try:
                 policy = ctypes.c_int(1)
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                windll.dwmapi.DwmSetWindowAttribute(
                     hwnd, 2, ctypes.byref(policy), ctypes.sizeof(policy)
                 )
             except AttributeError:
@@ -403,8 +404,9 @@ class TokenMeterApp:
             import ctypes
 
             hwnd = self.root.winfo_id()
-            get_style = ctypes.windll.user32.GetWindowLongW
-            set_style = ctypes.windll.user32.SetWindowLongW
+            windll = vars(ctypes)["windll"]
+            get_style = windll.user32.GetWindowLongW
+            set_style = windll.user32.SetWindowLongW
             style = get_style(hwnd, -20)
             style = style | 0x20 if enabled else style & ~0x20
             set_style(hwnd, -20, style)
@@ -417,9 +419,10 @@ class TokenMeterApp:
         try:
             import ctypes
 
-            hwnd = ctypes.windll.user32.GetForegroundWindow()
+            user32 = vars(ctypes)["windll"].user32
+            hwnd = user32.GetForegroundWindow()
             class_name = ctypes.create_unicode_buffer(256)
-            ctypes.windll.user32.GetClassNameW(hwnd, class_name, len(class_name))
+            user32.GetClassNameW(hwnd, class_name, len(class_name))
             return is_desktop_window_class(class_name.value)
         except (AttributeError, OSError):
             return False

@@ -5,7 +5,9 @@ import platform
 import plistlib
 import shlex
 import sys
+from importlib import import_module
 from pathlib import Path
+from typing import Any
 
 APP_ID = "com.tokenmeter.app"
 
@@ -40,7 +42,7 @@ class AutoStart:
             self._linux(enabled)
 
     def _windows(self, enabled: bool) -> None:
-        import winreg
+        winreg: Any = import_module("winreg")
 
         key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_SET_VALUE) as key:

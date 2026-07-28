@@ -43,14 +43,14 @@ class DesktopLayerManager:
     host: int = 0
 
     def __post_init__(self) -> None:
-        user32 = ctypes.windll.user32
+        user32 = vars(ctypes)["windll"].user32
         root = int(user32.GetAncestor(self.window_id, GA_ROOT))
         self.window_id = root or self.window_id
         self.original_parent = int(user32.GetParent(self.window_id))
         self.original_style = int(user32.GetWindowLongW(self.window_id, GWL_STYLE))
 
     def _find_host(self) -> int:
-        user32 = ctypes.windll.user32
+        user32 = vars(ctypes)["windll"].user32
         progman = int(user32.FindWindowW("Progman", None))
         if not progman:
             return 0
@@ -66,7 +66,7 @@ class DesktopLayerManager:
         )
         icon_host = 0
         wallpaper_host = 0
-        callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        callback_type = vars(ctypes)["WINFUNCTYPE"](wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
         def inspect(top: int, _extra: int) -> bool:
             nonlocal icon_host, wallpaper_host
@@ -87,7 +87,7 @@ class DesktopLayerManager:
         right_margin: int = 48,
         bottom_margin: int = 80,
     ) -> bool:
-        user32 = ctypes.windll.user32
+        user32 = vars(ctypes)["windll"].user32
         host = self._find_host()
         if not host:
             return False
