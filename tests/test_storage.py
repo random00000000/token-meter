@@ -6,7 +6,7 @@ from token_meter.storage import Settings, Store
 
 def test_settings_round_trip(tmp_path: Path) -> None:
     store = Store(tmp_path)
-    expected = Settings(10, True, True, False, True, "openlab-console")
+    expected = Settings(10, True, True, False, True, "openlab-console", "claude-code")
     store.save_settings(expected)
     assert store.load_settings() == expected
 

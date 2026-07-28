@@ -148,16 +148,20 @@ Prototype behavior and production gaps are listed separately in
 - Its approximately half-size footprint retains only provider/limit, remaining
   percentage, a two-pixel capacity bar, compact reset/source text, and a tiny
   live/freshness indicator.
-- OpenLab's general UI face is Manrope. The default theme prefers Manrope when
-  installed, then resolves to a close native small-UI sans (Segoe UI on Windows,
-  SF Pro Text on macOS, or DejaVu Sans on Linux) with further platform
-  fallbacks. Metadata stays normal weight, with restrained emphasis only on the
-  remaining percentage. No font file is downloaded or bundled. OpenLab Console
-  keeps its intentionally monospaced console typography.
-- On Windows, idle visibility is desktop-only: the live watermark appears when
-  Explorer's desktop is foreground and withdraws within about 200 ms when Codex
-  or any normal application becomes foreground. It is not always-on-top in idle
-  mode. An explicit tray interaction is the only temporary exception.
+- The default theme uses a crisp native small-UI sans: Segoe UI on Windows,
+  SF Pro Text on macOS, or DejaVu Sans on Linux, with robust platform fallbacks.
+  Text is consistently soft white with a minimal one-pixel contrast shadow for
+  bright wallpaper readability; it does not add a panel. Metadata stays normal
+  weight, with restrained emphasis only on the remaining percentage. No font
+  file is downloaded or bundled. OpenLab Console keeps its intentionally
+  monospaced console typography.
+- On Windows, the idle watermark is parented into Explorer's desktop wallpaper
+  layer (WorkerW, with Progman fallback). It remains live without requiring a
+  desktop click, while normal windows such as Codex and Chrome naturally cover
+  it. Explorer restarts are detected and the desktop parent is reacquired. If
+  native parenting is unavailable, the foreground visibility gate is retained
+  as a conservative fallback that never overlays normal applications. An
+  explicit tray interaction temporarily detaches it into a movable window.
 - Its default renderer follows a modern automotive desktop watermark:
   transparent background, fixed-width provider/reset labels, remaining
   percentage, and one thin horizontal capacity bar. It has no arc, panel, frame,
@@ -167,8 +171,11 @@ Prototype behavior and production gaps are listed separately in
   monospaced operational labels, large remaining value, and horizontal capacity
   bar. It reuses no OpenLab runtime code, Three.js objects, or 3D assets.
 - Choose **Interact / Move (30 sec)** in the tray to temporarily restore full
-  opacity, pointer input, dragging, and expanded details. It automatically
-  returns to passive watermark mode; **Return to Watermark** does so immediately.
+  opacity, pointer input, dragging, and one compact selected-provider detail
+  readout. It never opens a provider-card list. Choose Automatic, Codex, or
+  Claude Code under **Active provider** in Settings. Automatic prefers a
+  connected provider with trustworthy quota data. It automatically returns to
+  passive watermark mode; **Return to Watermark** does so immediately.
 - macOS and Linux retain the borderless/always-on-top widget and tray fallback;
   click-through and desktop-window detection are disabled where Tk cannot
   guarantee them across window managers. The widget is not topmost, so ordinary

@@ -5,7 +5,6 @@ import queue
 import threading
 import tkinter as tk
 from datetime import datetime
-from functools import partial
 from tkinter import messagebox, ttk
 
 from token_meter.autostart import AutoStart
@@ -15,6 +14,7 @@ from token_meter.providers import ClaudeCodeProvider, CodexProvider
 from token_meter.providers.base import UsageProvider
 from token_meter.storage import Settings, Store
 from token_meter.tray import TrayController
+from token_meter.windows_desktop import DesktopLayerManager
 
 PANEL = "#111820"
 SURFACE = "#18222c"
@@ -26,7 +26,7 @@ WARN = "#f3b64c"
 BAD = "#f05b61"
 IDLE_SIZE = (210, 72)
 OPENLAB_IDLE_SIZE = (286, 126)
-DETAIL_SIZE = (360, 520)
+DETAIL_SIZE = (250, 132)
 IDLE_OPACITY = 0.70
 INTERACTION_SECONDS = 30
 DESKTOP_WINDOW_CLASSES = frozenset({"Progman", "WorkerW"})
@@ -61,6 +61,32 @@ def is_desktop_window_class(class_name: str) -> bool:
     return class_name in DESKTOP_WINDOW_CLASSES
 
 
+def select_primary_usage(
+    snapshots: tuple[UsageSnapshot, ...], preferred_provider_id: str = "auto"
+) -> tuple[UsageSnapshot | None, UsageMeter | None]:
+    if preferred_provider_id != "auto":
+        preferred = next(
+            (item for item in snapshots if item.provider_id == preferred_provider_id), None
+        )
+        if preferred is not None:
+            meter = next(
+                (item for item in preferred.meters if meter_remaining_percent(item) is not None),
+                preferred.meters[0] if preferred.meters else None,
+            )
+            return preferred, meter
+    for snapshot in snapshots:
+        meter = next(
+            (item for item in snapshot.meters if meter_remaining_percent(item) is not None),
+            None,
+        )
+        if snapshot.status == "connected" and meter is not None:
+            return snapshot, meter
+    for snapshot in snapshots:
+        if snapshot.meters:
+            return snapshot, snapshot.meters[0]
+    return (snapshots[0], None) if snapshots else (None, None)
+
+
 class TokenMeterApp:
     def __init__(
         self,
@@ -80,6 +106,7 @@ class TokenMeterApp:
         self.threshold_notified: set[tuple[str, str, str | None]] = set()
         self._drag_origin = (0, 0)
         self._interaction_timer: str | None = None
+        self._desktop_layer: DesktopLayerManager | None = None
 
         self.root.title("Token Meter")
         self.root.withdraw()
@@ -107,6 +134,7 @@ class TokenMeterApp:
         )
         self.tray_active = self.tray.start()
         self._set_toolwindow()
+        self._initialize_desktop_layer()
         self.end_interaction()
         self._sync_desktop_visibility()
         if self.snapshots:
@@ -154,10 +182,26 @@ class TokenMeterApp:
             widget.bind("<B1-Motion>", self._drag)
             widget.bind("<Double-Button-1>", lambda _event: self.set_expanded(not self.expanded))
 
-        self.cards = ttk.Frame(self.root, style="Panel.TFrame")
+        self.details = tk.Frame(self.root, bg=PANEL)
+        self.detail_status = tk.Label(
+            self.details,
+            bg=PANEL,
+            fg=TEXT,
+            anchor="w",
+            font=small_ui_font(9, "bold", self.gauge.ui_family),
+        )
+        self.detail_status.pack(fill="x", padx=8, pady=(4, 1))
+        self.detail_source = tk.Label(
+            self.details,
+            bg=PANEL,
+            fg=MUTED,
+            anchor="w",
+            font=small_ui_font(8, family=self.gauge.ui_family),
+        )
+        self.detail_source.pack(fill="x", padx=8)
         self.footer = tk.Label(
             self.root,
-            text="Click or Esc to collapse • Settings and Quit are in the tray",
+            text="Esc to return • Settings in tray",
             bg=PANEL,
             fg=MUTED,
             font=("TkDefaultFont", 8),
@@ -179,28 +223,14 @@ class TokenMeterApp:
             )
             transparent_color = "#010203"
         else:
-            luminance = self._desktop_luminance()
-            if luminance is not None and luminance >= 145:
-                skin = GaugeSkin(
-                    panel=PANEL,
-                    bezel="#26343c",
-                    track="#73818a",
-                    safe="#185f4d",
-                    caution="#805d18",
-                    danger="#8f3038",
-                    text="#1c2931",
-                    muted="#40515b",
-                    needle="#1c2931",
-                )
-            else:
-                skin = GaugeSkin(
-                    text="#d7e0e4",
-                    muted="#8d9aa1",
-                    safe="#66bda0",
-                    caution="#c49b58",
-                    danger="#cf7378",
-                    track="#53616a",
-                )
+            skin = GaugeSkin(
+                text="#f2f5f7",
+                muted="#d3dbe0",
+                safe="#8ed8bc",
+                caution="#e7bd77",
+                danger="#ec8b90",
+                track="#a7b2b9",
+            )
             transparent_color = PANEL
         self.gauge.set_skin(skin)
         if platform.system() == "Windows":
@@ -269,99 +299,35 @@ class TokenMeterApp:
         self.root.after(250, self._poll_results)
 
     def _render(self) -> None:
-        for child in self.cards.winfo_children():
-            child.destroy()
-        available: list[tuple[UsageSnapshot, UsageMeter]] = []
-        for snapshot in self.snapshots:
-            card = tk.Frame(
-                self.cards, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1
-            )
-            card.pack(fill="x", pady=(0, 6))
-            lamp_color = {
-                "connected": GOOD,
-                "not-connected": MUTED,
-                "not-installed": MUTED,
-                "unsupported": WARN,
-                "unavailable": WARN,
-                "error": BAD,
-            }[snapshot.status]
-            lamp = tk.Canvas(card, width=16, height=16, bg=SURFACE, highlightthickness=0)
-            lamp.create_oval(4, 4, 12, 12, fill=lamp_color, outline="")
-            lamp.grid(row=0, column=0, rowspan=2, padx=(10, 4), pady=10)
-            tk.Label(
-                card,
-                text=snapshot.provider_name,
-                bg=SURFACE,
-                fg=TEXT,
-                font=("TkDefaultFont", 10, "bold"),
-                anchor="w",
-            ).grid(row=0, column=1, sticky="ew", pady=(8, 0))
-            state_text = snapshot.status.replace("-", " ").upper()
+        snapshot, meter = select_primary_usage(self.snapshots, self.settings.active_provider_id)
+        if snapshot is not None and meter is not None:
+            self._select_meter(snapshot, meter)
+            state = snapshot.status.replace("-", " ").upper()
             if snapshot.stale:
-                state_text += " • CACHED"
-            tk.Label(
-                card, text=state_text, bg=SURFACE, fg=lamp_color, font=("TkDefaultFont", 8, "bold")
-            ).grid(row=0, column=2, padx=10, pady=(8, 0), sticky="e")
-            summary = snapshot.message or snapshot.account_label or "Local usage detected"
-            tk.Label(
-                card,
-                text=summary,
-                bg=SURFACE,
-                fg=MUTED,
-                font=("TkDefaultFont", 8),
-                anchor="w",
-            ).grid(row=1, column=1, columnspan=2, sticky="ew", padx=(0, 10), pady=(0, 6))
-            card.grid_columnconfigure(1, weight=1)
-            for meter in snapshot.meters:
-                available.append((snapshot, meter))
-                remaining = meter_remaining_percent(meter)
-                value = (
-                    f"{remaining:.0f}% left"
-                    if remaining is not None
-                    else format_number(meter.used, meter.unit)
-                )
-                tk.Button(
-                    card,
-                    text=f"{meter.label}   {value}",
-                    command=partial(self._select_meter, snapshot, meter),
-                    bg=SURFACE,
-                    fg=TEXT,
-                    activebackground=BORDER,
-                    activeforeground=TEXT,
-                    relief="flat",
-                    anchor="w",
-                    padx=30,
-                    pady=5,
-                    cursor="hand2",
-                ).grid(row=card.grid_size()[1], column=0, columnspan=3, sticky="ew")
-
-        selection = None
-        if self.selected_key is not None:
-            selection = next(
-                (
-                    item
-                    for item in available
-                    if (item[0].provider_id, item[1].id) == self.selected_key
-                ),
-                None,
+                state += " • CACHED"
+            self.detail_status.configure(text=f"{snapshot.provider_name}  {state}")
+            source = snapshot.message or snapshot.account_label or f"Source: {snapshot.source}"
+            self.detail_source.configure(text=source[:48])
+        elif snapshot is not None:
+            self.gauge.set_value(
+                None, snapshot.provider_name, snapshot.message or "Quota unavailable"
             )
-        if selection is None:
-            selection = next(
-                (item for item in available if meter_remaining_percent(item[1]) is not None),
-                available[0] if available else None,
+            self.detail_status.configure(
+                text=f"{snapshot.provider_name}  {snapshot.status.replace('-', ' ').upper()}"
             )
-        if selection is not None:
-            self._select_meter(*selection)
+            self.detail_source.configure(text=(snapshot.message or "No local quota data")[:48])
         else:
             self.gauge.set_value(None, "No supported quota", "Connect a supported local provider")
+            self.detail_status.configure(text="NO ACTIVE PROVIDER")
+            self.detail_source.configure(text="Choose a provider in Settings")
         freshest = max((snapshot.collected_at for snapshot in self.snapshots), default="")
         moment = parse_datetime(freshest)
         self.updated_label.configure(
             text=moment.astimezone().strftime("%H:%M") if moment else "NOW"
         )
-        connected = sum(snapshot.status == "connected" for snapshot in self.snapshots)
+        connected = snapshot is not None and snapshot.status == "connected"
         self.status_hint.configure(
-            text=f"{connected}/{len(self.snapshots)} LIVE",
+            text="LIVE" if connected else "NO DATA",
             fg=GOOD if connected else WARN,
         )
 
@@ -382,10 +348,10 @@ class TokenMeterApp:
         x, y = self.root.winfo_x(), self.root.winfo_y()
         if expanded:
             self.root.geometry(f"{DETAIL_SIZE[0]}x{DETAIL_SIZE[1]}+{x}+{y}")
-            self.cards.pack(fill="both", expand=True, padx=8, pady=(4, 0))
+            self.details.pack(fill="x")
             self.footer.pack(pady=(5, 8))
         else:
-            self.cards.pack_forget()
+            self.details.pack_forget()
             self.footer.pack_forget()
             idle_width, idle_height = self._idle_size()
             self.root.geometry(f"{idle_width}x{idle_height}+{x}+{y}")
@@ -454,16 +420,43 @@ class TokenMeterApp:
         except (AttributeError, OSError):
             return False
 
+    def _initialize_desktop_layer(self) -> None:
+        if platform.system() != "Windows":
+            return
+        try:
+            self.root.update_idletasks()
+            self._desktop_layer = DesktopLayerManager(self.root.winfo_id())
+        except (AttributeError, OSError):
+            self._desktop_layer = None
+
+    def _attach_desktop_layer(self) -> bool:
+        if self._desktop_layer is None:
+            return False
+        if self._desktop_layer.is_attached():
+            return True
+        self.root.update_idletasks()
+        width, height = self._idle_size()
+        try:
+            return self._desktop_layer.attach(
+                self.root.winfo_screenwidth(),
+                self.root.winfo_screenheight(),
+                width,
+                height,
+            )
+        except (AttributeError, OSError):
+            return False
+
     def _sync_desktop_visibility(self) -> None:
         if self._interaction_timer is not None:
             self.root.deiconify()
             return
         if platform.system() == "Windows":
-            if self._foreground_is_desktop():
+            if self._attach_desktop_layer():
                 self.root.deiconify()
-                self.root.lift()
-            else:
+            elif not self._foreground_is_desktop():
                 self.root.withdraw()
+            else:
+                self.root.deiconify()
         else:
             self.root.deiconify()
 
@@ -474,6 +467,8 @@ class TokenMeterApp:
     def begin_interaction(self) -> None:
         if self._interaction_timer is not None:
             self.root.after_cancel(self._interaction_timer)
+        if self._desktop_layer is not None:
+            self._desktop_layer.detach()
         self._apply_click_through(False)
         self.root.attributes("-topmost", self.settings.always_on_top)
         self.root.attributes("-alpha", 1.0)
@@ -495,9 +490,10 @@ class TokenMeterApp:
         if self.settings.theme == "watermark":
             self._apply_theme()
         self._apply_click_through(self.settings.click_through)
-        connected = sum(snapshot.status == "connected" for snapshot in self.snapshots)
+        snapshot, _meter = select_primary_usage(self.snapshots, self.settings.active_provider_id)
+        connected = snapshot is not None and snapshot.status == "connected"
         self.status_hint.configure(
-            text=f"{connected}/{len(self.snapshots)} LIVE",
+            text="LIVE" if connected else "NO DATA",
             fg=GOOD if connected else WARN,
         )
         self._sync_desktop_visibility()
@@ -522,7 +518,7 @@ class TokenMeterApp:
         self.root.deiconify()
         window = tk.Toplevel(self.root)
         window.title("Token Meter Settings")
-        window.geometry("350x320")
+        window.geometry("350x360")
         window.configure(bg=PANEL)
         window.attributes("-topmost", True)
         window.grab_set()
@@ -531,6 +527,14 @@ class TokenMeterApp:
         topmost = tk.BooleanVar(value=self.settings.always_on_top)
         click_through = tk.BooleanVar(value=self.settings.click_through)
         theme = tk.StringVar(value=self.settings.theme)
+        provider_ids = ["auto", *(item.id for item in self.providers)]
+        provider_names = {
+            "auto": "Automatic (available provider)",
+            **{item.id: item.display_name for item in self.providers},
+        }
+        provider = tk.StringVar(
+            value=provider_names.get(self.settings.active_provider_id, provider_names["auto"])
+        )
         refresh = tk.IntVar(value=self.settings.refresh_minutes)
         for text, variable in (
             ("Launch at login", launch),
@@ -570,6 +574,16 @@ class TokenMeterApp:
             state="readonly",
             width=18,
         ).pack(side="right")
+        provider_row = tk.Frame(window, bg=PANEL)
+        provider_row.pack(fill="x", padx=18, pady=7)
+        tk.Label(provider_row, text="Active provider", bg=PANEL, fg=TEXT).pack(side="left")
+        ttk.Combobox(
+            provider_row,
+            textvariable=provider,
+            values=tuple(provider_names[item] for item in provider_ids),
+            state="readonly",
+            width=24,
+        ).pack(side="right")
         row = tk.Frame(window, bg=PANEL)
         row.pack(fill="x", padx=18, pady=8)
         tk.Label(row, text="Refresh every", bg=PANEL, fg=TEXT).pack(side="left")
@@ -585,6 +599,10 @@ class TokenMeterApp:
                 topmost.get(),
                 click_through.get() if platform.system() == "Windows" else False,
                 theme.get(),
+                next(
+                    (item for item, name in provider_names.items() if name == provider.get()),
+                    "auto",
+                ),
             )
             if prior_launch != self.settings.launch_at_login:
                 try:

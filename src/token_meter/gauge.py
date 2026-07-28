@@ -13,10 +13,8 @@ def resolve_ui_family(master: tk.Misc) -> str:
         "Darwin": ("SF Pro Text", "Helvetica Neue", "Helvetica"),
         "Linux": ("DejaVu Sans", "Noto Sans", "Liberation Sans"),
     }.get(system(), ("TkDefaultFont",))
-    return next(
-        (family for family in ("Manrope", *platform_fallbacks) if family in installed),
-        "TkDefaultFont",
-    )
+    preferred = platform_fallbacks if system() == "Windows" else ("Manrope", *platform_fallbacks)
+    return next((family for family in preferred if family in installed), "TkDefaultFont")
 
 
 def small_ui_font(
@@ -79,6 +77,14 @@ class FuelGauge(tk.Canvas):
             return
         left, right = 8, width - 8
         self.create_text(
+            left + 1,
+            7,
+            anchor="nw",
+            text=self._title.upper(),
+            fill="#101419",
+            font=small_ui_font(8, family=self.ui_family),
+        )
+        self.create_text(
             left,
             6,
             anchor="nw",
@@ -88,6 +94,14 @@ class FuelGauge(tk.Canvas):
         )
         value = "UNAVAILABLE" if self._remaining is None else f"{self._remaining:.0f}% REMAINING"
         self.create_text(
+            right + 1,
+            7,
+            anchor="ne",
+            text=value,
+            fill="#101419",
+            font=small_ui_font(9, "bold", self.ui_family),
+        )
+        self.create_text(
             right,
             6,
             anchor="ne",
@@ -96,6 +110,7 @@ class FuelGauge(tk.Canvas):
             font=small_ui_font(9, "bold", self.ui_family),
         )
         bar_y = 25
+        self.create_rectangle(left, bar_y + 1, right, bar_y + 3, fill="#101419", outline="")
         self.create_rectangle(left, bar_y, right, bar_y + 2, fill=self.skin.track, outline="")
         if self._remaining is not None:
             color = (
@@ -113,6 +128,14 @@ class FuelGauge(tk.Canvas):
                 fill=color,
                 outline="",
             )
+        self.create_text(
+            left + 1,
+            41,
+            anchor="sw",
+            text=self._subtitle,
+            fill="#101419",
+            font=small_ui_font(8, family=self.ui_family),
+        )
         self.create_text(
             left,
             40,

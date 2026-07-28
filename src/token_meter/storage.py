@@ -54,6 +54,7 @@ class Settings:
     always_on_top: bool = True
     click_through: bool = True
     theme: str = "watermark"
+    active_provider_id: str = "auto"
 
 
 class Store:
@@ -75,6 +76,7 @@ class Store:
             always_on_top=bool(raw.get("always_on_top", True)),
             click_through=bool(raw.get("click_through", True)),
             theme=theme if theme in {"watermark", "openlab-console"} else "watermark",
+            active_provider_id=str(raw.get("active_provider_id", "auto")),
         )
 
     def save_settings(self, settings: Settings) -> None:
