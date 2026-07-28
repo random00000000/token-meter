@@ -1,4 +1,9 @@
-from token_meter.app import is_desktop_window_class
+from token_meter.app import (
+    WS_EX_APPWINDOW,
+    WS_EX_TOOLWINDOW,
+    is_desktop_window_class,
+    taskbar_hidden_exstyle,
+)
 from token_meter.windows_desktop import choose_desktop_host, desktop_position
 
 
@@ -32,3 +37,10 @@ def test_wallpaper_worker_precedes_progman_when_icon_host_missing() -> None:
 
 def test_desktop_position_uses_explorer_logical_client_size() -> None:
     assert desktop_position(1536, 864, 210, 72, 48, 80) == (1278, 712)
+
+
+def test_taskbar_hidden_style_is_toolwindow_not_appwindow() -> None:
+    style = taskbar_hidden_exstyle(WS_EX_APPWINDOW)
+
+    assert style & WS_EX_TOOLWINDOW
+    assert not style & WS_EX_APPWINDOW

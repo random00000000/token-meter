@@ -148,6 +148,11 @@ Prototype behavior and production gaps are listed separately in
 - Its approximately half-size footprint retains only provider/limit, remaining
   percentage, a two-pixel capacity bar, compact reset/source text, and a tiny
   live/freshness indicator.
+- After two comparable quota samples at least five minutes apart, the status
+  line shows the observed percentage of that provider-reported limit used per
+  hour (for example, `2.3% USED/H`). It displays `RATE LEARNING` before enough
+  data exists and clears the rate when the quota resets or samples cannot be
+  compared safely.
 - The default theme uses a crisp native small-UI sans: Segoe UI on Windows,
   SF Pro Text on macOS, or DejaVu Sans on Linux, with robust platform fallbacks.
   Text is consistently soft white with a minimal one-pixel contrast shadow for
