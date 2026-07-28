@@ -11,6 +11,10 @@ def test_settings_round_trip(tmp_path: Path) -> None:
     assert store.load_settings() == expected
 
 
+def test_launch_at_login_is_enabled_by_default(tmp_path: Path) -> None:
+    assert Store(tmp_path).load_settings().launch_at_login
+
+
 def test_cache_loads_as_stale(tmp_path: Path) -> None:
     store = Store(tmp_path)
     snapshot = UsageSnapshot(

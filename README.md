@@ -155,13 +155,15 @@ Prototype behavior and production gaps are listed separately in
   weight, with restrained emphasis only on the remaining percentage. No font
   file is downloaded or bundled. OpenLab Console keeps its intentionally
   monospaced console typography.
-- On Windows, the idle watermark is parented into Explorer's desktop wallpaper
-  layer (WorkerW, with Progman fallback). It remains live without requiring a
-  desktop click, while normal windows such as Codex and Chrome naturally cover
-  it. Explorer restarts are detected and the desktop parent is reacquired. If
-  native parenting is unavailable, the foreground visibility gate is retained
-  as a conservative fallback that never overlays normal applications. An
-  explicit tray interaction temporarily detaches it into a movable window.
+- On Windows, the idle watermark is a transparent tool window kept immediately
+  above Explorer's desktop layer and below normal application windows. It
+  remains visibly rendered without requiring a desktop click, while Codex,
+  Chrome, and other apps naturally cover it. The position is recalculated from
+  Explorer's client area with extra taskbar clearance, and the Z-order is
+  repaired as windows change or Explorer restarts. If Explorer discovery is
+  unavailable, the foreground visibility gate remains a conservative
+  no-overlay fallback. Explicit tray interaction temporarily raises it into a
+  movable window.
 - Its default renderer follows a modern automotive desktop watermark:
   transparent background, fixed-width provider/reset labels, remaining
   percentage, and one thin horizontal capacity bar. It has no arc, panel, frame,
@@ -186,6 +188,9 @@ Prototype behavior and production gaps are listed separately in
   click-through where supported, and refresh interval.
 - Launch at login uses the current-user Windows Run key, a macOS LaunchAgent, or
   a Linux XDG autostart entry.
+- The packaged Windows app enables launch at login on first run and repairs its
+  current-user startup entry on later launches. Users can opt out by clearing
+  **Launch at login** in Settings.
 - Cached snapshots are written atomically and visibly marked stale until
   refreshed.
 

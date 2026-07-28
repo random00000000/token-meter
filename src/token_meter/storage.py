@@ -49,7 +49,7 @@ def _atomic_json(path: Path, value: dict[str, Any]) -> None:
 @dataclass
 class Settings:
     refresh_minutes: int = 5
-    launch_at_login: bool = False
+    launch_at_login: bool = True
     notifications: bool = False
     always_on_top: bool = True
     click_through: bool = True
@@ -71,7 +71,7 @@ class Store:
         theme = raw.get("theme", "watermark")
         return Settings(
             refresh_minutes=max(1, min(60, refresh if isinstance(refresh, int) else 5)),
-            launch_at_login=bool(raw.get("launch_at_login", False)),
+            launch_at_login=bool(raw.get("launch_at_login", True)),
             notifications=bool(raw.get("notifications", False)),
             always_on_top=bool(raw.get("always_on_top", True)),
             click_through=bool(raw.get("click_through", True)),

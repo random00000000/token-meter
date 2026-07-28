@@ -7,7 +7,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
-from token_meter.autostart import AutoStart
+from token_meter.autostart import AutoStart, configure_packaged_startup
 from token_meter.gauge import FuelGauge, GaugeSkin, small_ui_font
 from token_meter.models import UsageMeter, UsageSnapshot, parse_datetime
 from token_meter.providers import ClaudeCodeProvider, CodexProvider
@@ -98,6 +98,10 @@ class TokenMeterApp:
         self.providers = providers or (CodexProvider(), ClaudeCodeProvider())
         self.store = store or Store()
         self.settings = self.store.load_settings()
+        try:
+            configure_packaged_startup(self.settings.launch_at_login)
+        except OSError:
+            pass
         self.snapshots: tuple[UsageSnapshot, ...] = self.store.load_cache()
         self.result_queue: queue.Queue[tuple[UsageSnapshot, ...]] = queue.Queue()
         self.refreshing = False
@@ -337,7 +341,7 @@ class TokenMeterApp:
         subtitle = format_reset(meter.reset_at)
         if remaining is None:
             subtitle = meter.detail or "Activity only; no quota was reported"
-        self.gauge.set_value(remaining, f"{snapshot.provider_name} • {meter.label}", subtitle)
+        self.gauge.set_value(remaining, snapshot.provider_name, subtitle)
         tray_value = "quota unavailable" if remaining is None else f"{remaining:.0f}% remaining"
         self.tray.update_title(f"Token Meter — {snapshot.provider_name}: {tray_value}")
 
@@ -438,8 +442,6 @@ class TokenMeterApp:
         width, height = self._idle_size()
         try:
             return self._desktop_layer.attach(
-                self.root.winfo_screenwidth(),
-                self.root.winfo_screenheight(),
                 width,
                 height,
             )
@@ -452,11 +454,14 @@ class TokenMeterApp:
             return
         if platform.system() == "Windows":
             if self._attach_desktop_layer():
-                self.root.deiconify()
+                if not self.root.winfo_viewable():
+                    self.root.deiconify()
+                    self._attach_desktop_layer()
             elif not self._foreground_is_desktop():
                 self.root.withdraw()
             else:
-                self.root.deiconify()
+                if not self.root.winfo_viewable():
+                    self.root.deiconify()
         else:
             self.root.deiconify()
 

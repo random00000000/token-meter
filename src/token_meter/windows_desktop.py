@@ -8,10 +8,9 @@ WM_SPAWN_WORKER = 0x052C
 SMTO_NORMAL = 0
 GA_ROOT = 2
 GWL_STYLE = -16
-WS_CHILD = 0x40000000
-WS_POPUP = 0x80000000
 SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
+GW_HWNDPREV = 3
 
 
 def choose_desktop_host(progman: int, workerw_with_defview: int, workerw_after_defview: int) -> int:
@@ -19,25 +18,24 @@ def choose_desktop_host(progman: int, workerw_with_defview: int, workerw_after_d
     return workerw_with_defview or workerw_after_defview or progman
 
 
-def scaled_desktop_position(
-    screen_width: int,
-    screen_height: int,
+def desktop_position(
+    host_width: int,
+    host_height: int,
     width: int,
     height: int,
     right_margin: int,
     bottom_margin: int,
-    dpi_scale: float,
 ) -> tuple[int, int]:
-    """Return SetWindowPos coordinates adjusted for cross-process DPI virtualization."""
+    """Position a top-level tool window in Explorer's logical client coordinates."""
     return (
-        round(screen_width * dpi_scale) - width - right_margin,
-        round(screen_height * dpi_scale) - height - bottom_margin,
+        host_width - width - right_margin,
+        host_height - height - bottom_margin,
     )
 
 
 @dataclass
 class DesktopLayerManager:
-    """Best-effort parent for a native window in Explorer's desktop layer."""
+    """Keep a native tool window immediately above Explorer and below apps."""
 
     window_id: int
     original_parent: int = 0
@@ -84,43 +82,36 @@ class DesktopLayerManager:
 
     def attach(
         self,
-        screen_width: int,
-        screen_height: int,
         width: int,
         height: int,
-        right_margin: int = 16,
-        bottom_margin: int = 48,
+        right_margin: int = 48,
+        bottom_margin: int = 80,
     ) -> bool:
         user32 = ctypes.windll.user32
         host = self._find_host()
         if not host:
             return False
-        try:
-            dpi_scale = float(user32.GetDpiForWindow(host)) / 96.0
-        except AttributeError:
-            dpi_scale = 1.0
-        if dpi_scale <= 0:
-            dpi_scale = 1.0
-        x, y = scaled_desktop_position(
-            screen_width,
-            screen_height,
+        client = wintypes.RECT()
+        if not user32.GetClientRect(host, ctypes.byref(client)):
+            return False
+        x, y = desktop_position(
+            client.right - client.left,
+            client.bottom - client.top,
             width,
             height,
             right_margin,
             bottom_margin,
-            dpi_scale,
         )
-        style_bits = (self.original_style & 0xFFFFFFFF) | WS_CHILD
-        style = ctypes.c_long(style_bits & ~WS_POPUP).value
-        user32.SetWindowLongW(self.window_id, GWL_STYLE, style)
-        ctypes.set_last_error(0)
-        previous_parent = user32.SetParent(self.window_id, host)
-        if not previous_parent and ctypes.get_last_error():
-            user32.SetWindowLongW(self.window_id, GWL_STYLE, self.original_style)
-            return False
+        if user32.GetParent(self.window_id) != self.original_parent:
+            user32.SetParent(self.window_id, self.original_parent)
+        user32.SetWindowLongW(self.window_id, GWL_STYLE, self.original_style)
+        window_above_desktop = int(user32.GetWindow(host, GW_HWNDPREV))
+        if window_above_desktop == self.window_id:
+            window_above_desktop = int(user32.GetWindow(window_above_desktop, GW_HWNDPREV))
+        insert_after = window_above_desktop or host
         user32.SetWindowPos(
             self.window_id,
-            0,
+            insert_after,
             x,
             y,
             width,
@@ -133,15 +124,8 @@ class DesktopLayerManager:
     def detach(self) -> None:
         if not self.host:
             return
-        user32 = ctypes.windll.user32
-        user32.SetParent(self.window_id, self.original_parent)
-        user32.SetWindowLongW(self.window_id, GWL_STYLE, self.original_style)
         self.host = 0
 
     def is_attached(self) -> bool:
-        if not self.host:
-            return False
-        user32 = ctypes.windll.user32
-        return (
-            bool(user32.IsWindow(self.host)) and int(user32.GetParent(self.window_id)) == self.host
-        )
+        # Reassert Z-order on each lifecycle poll because app windows come and go.
+        return False

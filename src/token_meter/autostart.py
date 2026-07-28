@@ -16,6 +16,16 @@ def launch_command() -> list[str]:
     return [sys.executable, "-m", "token_meter"]
 
 
+def should_auto_configure(system: str, frozen: bool, enabled: bool) -> bool:
+    """Only packaged Windows launches reconcile their own startup registration."""
+    return system == "Windows" and frozen and enabled
+
+
+def configure_packaged_startup(enabled: bool) -> None:
+    if should_auto_configure(platform.system(), bool(getattr(sys, "frozen", False)), enabled):
+        AutoStart().set_enabled(True)
+
+
 class AutoStart:
     def __init__(self, command: list[str] | None = None) -> None:
         self.command = command or launch_command()
