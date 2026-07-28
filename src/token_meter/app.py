@@ -232,7 +232,7 @@ class TokenMeterApp:
             text="PASSIVE WATERMARK",
             bg=PANEL,
             fg=GOOD,
-            font=small_ui_font(8, family=self.gauge.ui_family),
+            font=small_ui_font(9, "bold", self.gauge.ui_family),
         )
         self.status_hint.pack(side="left")
         self.updated_label = tk.Label(
