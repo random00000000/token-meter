@@ -1,6 +1,6 @@
 # Token Meter — local token usage meter for Codex, Claude Code, and AI coding agents
 
-![Token Meter local desktop widget for Codex and Claude Code usage, showing an honest unavailable-data state](docs/assets/marketing/token-meter-hero-v1.png)
+![Token Meter running as a small Codex usage watermark in the lower-right corner of a real Windows desktop](docs/assets/marketing/token-meter-real-desktop-v1.png)
 
 **Monitor the usage your AI coding agents report—without opening another
 dashboard.**
@@ -14,8 +14,9 @@ bar, or Linux desktop.
 Token Meter does not turn unrelated provider limits into a made-up balance. When
 a trustworthy quota is unavailable, it says so.
 
-> Token Meter is an early-stage open-source project. The visuals on this page are
-> product mockups using unavailable and stale placeholders, not live usage data.
+> Token Meter is an early-stage open-source project. The screenshot above shows
+> the real Windows desktop widget reading a local Codex usage event. Reported
+> values vary by provider, account, local data availability, and collection time.
 
 ## Contents
 
@@ -55,8 +56,6 @@ a trustworthy quota is unavailable, it says so.
 - Teams evaluating honest, provider-specific token visibility without combining
   unlike quotas into one score.
 - Contributors building trustworthy, provider-specific usage adapters.
-
-![Token Meter token usage meter showing explicit waiting and unavailable states instead of fabricated Codex or Claude Code quota](docs/assets/marketing/token-meter-no-quota-v1.png)
 
 ## Codex and Claude Code support
 
@@ -205,8 +204,6 @@ Provider output and local files are treated as untrusted input. Adapters validat
 supported fields, fail independently, and preserve the collection source and
 timestamp. Signed-out, unsupported, stale, rate-limited, offline, and unavailable
 states are intended to remain explicit.
-
-![Local-first AI coding usage monitor showing cached, stale, signed-out, offline, and unavailable data states](docs/assets/marketing/token-meter-local-states-v1.png)
 
 ## Verify the project
 
