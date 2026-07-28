@@ -1,0 +1,7 @@
+{
+  "totalInputTokens": 1250,
+  "totalOutputTokens": 375,
+  "lastComputedDate": "2027-01-01T00:00:00Z",
+  "madeUpQuotaPercent": 80,
+  "promptHistory": ["must never be parsed"]
+}
