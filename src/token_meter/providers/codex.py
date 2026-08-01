@@ -9,6 +9,7 @@ from token_meter.models import ProviderCapabilities, UsageMeter, UsageSnapshot, 
 from token_meter.providers.base import UsageProvider
 
 _TAIL_BYTES = 2 * 1024 * 1024
+_RECENT_SESSION_LIMIT = 32
 
 
 def _iso_from_epoch(value: object) -> str | None:
@@ -56,6 +57,55 @@ def find_latest_token_event(path: Path) -> tuple[dict[str, Any], str | None] | N
     return None
 
 
+def find_best_token_event(
+    sessions: Path,
+) -> tuple[dict[str, Any], str | None] | None:
+    """Choose the freshest trustworthy event across recently active sessions.
+
+    Codex can update more than one session file at once. Some auxiliary sessions
+    emit an unqualified zero-percent rate limit with a different reset window.
+    Prefer events carrying plan identity so those transient samples cannot make
+    the desktop meter jump to 100%; retain a fallback for Codex versions that do
+    not report a plan.
+    """
+    if not sessions.is_dir():
+        return None
+    try:
+        paths = sorted(
+            (path for path in sessions.rglob("*.jsonl") if path.is_file()),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )[:_RECENT_SESSION_LIMIT]
+    except OSError:
+        return None
+
+    candidates: list[tuple[datetime, bool, dict[str, Any], str | None]] = []
+    for path in paths:
+        event = find_latest_token_event(path)
+        if event is None:
+            continue
+        payload, timestamp = event
+        try:
+            recorded_at = datetime.fromisoformat(
+                timestamp.replace("Z", "+00:00") if isinstance(timestamp, str) else ""
+            )
+            if recorded_at.tzinfo is None:
+                recorded_at = recorded_at.replace(tzinfo=timezone.utc)
+        except ValueError:
+            recorded_at = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+        rate_limits = payload.get("rate_limits")
+        rate = rate_limits if isinstance(rate_limits, dict) else {}
+        plan = rate.get("plan_type")
+        has_plan_identity = isinstance(plan, str) and bool(plan.strip())
+        candidates.append((recorded_at, has_plan_identity, payload, timestamp))
+
+    if not candidates:
+        return None
+    plan_candidates = [item for item in candidates if item[1]]
+    selected = max(plan_candidates or candidates, key=lambda item: item[0])
+    return selected[2], selected[3]
+
+
 class CodexProvider(UsageProvider):
     id = "codex"
     display_name = "Codex"
@@ -86,8 +136,7 @@ class CodexProvider(UsageProvider):
                 "local-file",
                 message="Codex local data was not found.",
             )
-        latest = self.newest_file(self.sessions, "*.jsonl")
-        if latest is None:
+        if self.newest_file(self.sessions, "*.jsonl") is None:
             return UsageSnapshot(
                 self.id,
                 self.display_name,
@@ -96,7 +145,7 @@ class CodexProvider(UsageProvider):
                 "local-file",
                 message="No Codex usage events are available yet.",
             )
-        event = find_latest_token_event(latest)
+        event = find_best_token_event(self.sessions)
         if event is None:
             return UsageSnapshot(
                 self.id,
