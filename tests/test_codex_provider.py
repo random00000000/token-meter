@@ -1,10 +1,14 @@
 import json
 from pathlib import Path
 
-from token_meter.providers.codex import CodexProvider, find_latest_token_event
+from token_meter.providers.codex import (
+    CodexProvider,
+    find_best_token_event,
+    find_latest_token_event,
+)
 
 
-def event(timestamp: str, used: float, tokens: int) -> str:
+def event(timestamp: str, used: float, tokens: int, plan: str | None = "pro") -> str:
     return json.dumps(
         {
             "timestamp": timestamp,
@@ -22,7 +26,7 @@ def event(timestamp: str, used: float, tokens: int) -> str:
                         "window_minutes": 300,
                         "resets_at": 1_800_000_000,
                     },
-                    "plan_type": "pro",
+                    "plan_type": plan,
                 },
             },
         }
@@ -59,6 +63,46 @@ def test_provider_preserves_real_quota_and_activity(tmp_path: Path) -> None:
     assert quota.remaining == 75
     activity = next(meter for meter in snapshot.meters if meter.id == "session-tokens")
     assert activity.limit is None
+
+
+def test_provider_ignores_newer_unqualified_zero_from_auxiliary_session(
+    tmp_path: Path,
+) -> None:
+    sessions = tmp_path / ".codex" / "sessions" / "2027" / "01" / "01"
+    sessions.mkdir(parents=True)
+    (sessions / "main.jsonl").write_text(
+        event("2027-01-01T12:00:00Z", 25, 900) + "\n", encoding="utf-8"
+    )
+    (sessions / "auxiliary.jsonl").write_text(
+        event("2027-01-01T12:01:00Z", 0, 100, plan=None) + "\n", encoding="utf-8"
+    )
+
+    snapshot = CodexProvider(tmp_path).collect_usage()
+
+    quota = next(meter for meter in snapshot.meters if meter.id == "primary-rate-limit")
+    assert snapshot.collected_at == "2027-01-01T12:00:00Z"
+    assert snapshot.account_label == "Pro plan"
+    assert quota.used == 25
+    assert quota.remaining == 75
+
+
+def test_cross_session_selection_falls_back_when_plan_is_never_reported(
+    tmp_path: Path,
+) -> None:
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    (sessions / "older.jsonl").write_text(
+        event("2027-01-01T12:00:00Z", 20, 800, plan=None) + "\n", encoding="utf-8"
+    )
+    (sessions / "newer.jsonl").write_text(
+        event("2027-01-01T12:01:00Z", 30, 900, plan=None) + "\n", encoding="utf-8"
+    )
+
+    selected = find_best_token_event(sessions)
+
+    assert selected is not None
+    assert selected[1] == "2027-01-01T12:01:00Z"
+    assert selected[0]["rate_limits"]["primary"]["used_percent"] == 30
 
 
 def test_missing_codex_is_not_connected(tmp_path: Path) -> None:

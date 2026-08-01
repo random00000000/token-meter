@@ -58,7 +58,9 @@ class Settings:
 
 
 class Store:
-    CACHE_VERSION = 1
+    # Version 2 discards snapshots produced by the former single-session Codex
+    # selection, which could cache a transient, unqualified 100% reading.
+    CACHE_VERSION = 2
 
     def __init__(self, root: Path | None = None) -> None:
         self.root = root or app_data_dir()
